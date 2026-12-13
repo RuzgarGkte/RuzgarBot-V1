@@ -5,7 +5,6 @@ on:
   push:
     branches:
       - main
-      - master
   workflow_dispatch:
 
 permissions:
@@ -15,7 +14,7 @@ jobs:
   build:
     name: Build Android APK
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
 
     steps:
       - name: Projeyi indir
@@ -27,41 +26,48 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Android SDK kur
-        uses: android-actions/setup-android@v3
-
-      - name: Android lisanslarını kabul et
+      - name: Android SDK lisanslarını kabul et
         run: |
           yes | sdkmanager --licenses || true
 
       - name: Android SDK paketlerini yükle
         run: |
-          sdkmanager "platform-tools"
-          sdkmanager "platforms;android-35"
-          sdkmanager "build-tools;35.0.0"
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: ZIP dosyasını çıkart
+        run: |
+          mkdir -p extracted
+          unzip -o RuzgarBot_Android_v6.2_GitHub.zip -d extracted
+
+      - name: Android projesini bul
+        id: project
+        run: |
+          SETTINGS=$(find extracted -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)
+
+          if [ -z "$SETTINGS" ]; then
+            echo "settings.gradle veya settings.gradle.kts bulunamadi."
+            find extracted -maxdepth 4 -type f | head -100
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$SETTINGS")
+          echo "Proje klasoru: $PROJECT_DIR"
+          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
 
       - name: Gradle 8.10.2 kur
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
 
-      - name: Proje dosyalarını kontrol et
-        run: |
-          test -f settings.gradle
-          test -f build.gradle
-          test -f app/build.gradle
-          test -f app/src/main/AndroidManifest.xml
-          echo "RuzgarBot proje dosyalari bulundu."
-
       - name: APK derle
         run: |
-          gradle :app:assembleDebug --no-daemon --stacktrace
+          gradle -p "${{ steps.project.outputs.dir }}" :app:assembleDebug --no-daemon --stacktrace
 
       - name: APK dosyasını yükle
         uses: actions/upload-artifact@v4
         with:
           name: RuzgarBot-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: extracted/**/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
           
